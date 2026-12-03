@@ -6,7 +6,16 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pretty = v => esc(JSON.stringify(v, null, 2));
 let config, selected, run, key, filter = 'all', dirty = false;
-async function api(path, body) { const res = await fetch(path, body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const data = await res.json(); if (!res.ok) throw new Error(data.error); return data; }
+const demo = document.body.hasAttribute('data-demo');
+async function api(path, body) {
+  if (demo && body !== undefined) throw new Error('The demo is read-only.');
+  const res = await fetch(demo ? path + '.json' : path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
 function notice(error) { $('#notice').textContent = error?.message ?? ''; }
 function option(value, label) { return `<option value="${esc(value)}">${esc(label)}</option>`; }
 async function history() {
@@ -115,7 +124,7 @@ function renderDashboard(runs) {
   const latest=runs[0];
   const reviewTarget=pending[0];
   const stats=[[runs.length,'Saved runs'],[sum('semanticPending'),'Outputs awaiting review'],[reviewed.length,'Fully reviewed runs'],[running.length,'Running now']];
-  $('#workspace').innerHTML=`<div class="toolbar"><div><span class="eyebrow">EXPERIMENT → REVIEW → COMPARE</span><h2>Dashboard</h2></div><span class="muted">Updates automatically · local saved runs</span></div><div class="stats">${stats.map(([n,label])=>`<div class="stat"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div><div class="dashboard-actions"><section class="card"><span class="eyebrow">01 / EXPERIMENT</span><h3>Try a model or prompt change</h3><p class="muted">${runs.length?'Build on your saved experiments with a new candidate.':'Start your first experiment to establish a baseline.'}</p><button id="home-new">New experiment</button></section><section class="card"><span class="eyebrow">02 / REVIEW</span><h3>${sum('semanticPending')} outputs need a decision</h3><p class="muted">${pending.length?`${pending.length} ${pending.length===1?'run has':'runs have'} pending semantic reviews. Review meaning and task matching before drawing quality conclusions.`:'No saved outputs are awaiting semantic review.'}</p><button id="home-review" ${!reviewTarget?'disabled':''}>Continue semantic review</button></section><section class="card"><span class="eyebrow">03 / COMPARE</span><h3>${saved.length} runs available to compare</h3><p class="muted">${saved.length>=2?`${reviewed.length} ${reviewed.length===1?'run has':'runs have'} complete semantic reviews and no API/output errors. Compare matching cases to measure changes.`:'Save at least two runs to compare a baseline and candidate.'}</p><button id="home-compare" ${saved.length<2?'disabled':''}>Compare runs</button></section></div>${attention.length?`<section class="card"><h3>${attention.length} ${attention.length===1?'run needs':'runs need'} attention</h3><p class="muted">Failed or interrupted execution, or API/output errors. Open a run to inspect its saved outputs.</p><div class="actions">${attention.map(r=>`<button class="download" data-dashboard-run="${esc(r.id)}">${esc(r.label)} · ${esc(['failed','interrupted'].includes(r.status)?r.status:'API/output errors')}</button>`).join('')}</div></section>`:''}${latest?`<section class="card"><div class="toolbar"><h3>Latest run · ${esc(latest.label)}</h3><button class="download" data-dashboard-run="${esc(latest.id)}">Open run</button></div><p class="muted">${esc(latest.model)} · ${esc(latest.promptVersion??'Unknown prompt')} · ${new Date(latest.createdAt).toLocaleString()}</p><div class="columns"><p><strong>${latest.summary?.fullyPassed??0}/${latest.summary?.total??0}</strong> fully passed with semantic approval</p></div><p><strong>${formatRate(latest.summary?.passRate)}</strong> Pass Rate</p><p class="muted">${esc(PASS_RATE_NOTE)}</p><p class="muted">These metrics describe this run only. Use Compare runs to evaluate changes on matching cases. Fully reviewed means every saved output has a semantic decision; rejected outputs count as reviewed.</p></section>`:'<p class="muted">Your run metrics will appear here after your first experiment.</p>'}`;
+  $('#workspace').innerHTML=`<div class="toolbar"><div><span class="eyebrow">EXPERIMENT → REVIEW → COMPARE</span><h2>Dashboard</h2></div><span class="muted">${demo ? 'Illustrative saved runs' : 'Updates automatically · local saved runs'}</span></div><div class="stats">${stats.map(([n,label])=>`<div class="stat"><strong>${n}</strong><span>${label}</span></div>`).join('')}</div><div class="dashboard-actions"><section class="card"><span class="eyebrow">01 / EXPERIMENT</span><h3>Try a model or prompt change</h3><p class="muted">${runs.length?'Build on your saved experiments with a new candidate.':'Start your first experiment to establish a baseline.'}</p><button id="home-new">New experiment</button></section><section class="card"><span class="eyebrow">02 / REVIEW</span><h3>${sum('semanticPending')} outputs need a decision</h3><p class="muted">${pending.length?`${pending.length} ${pending.length===1?'run has':'runs have'} pending semantic reviews. Review meaning and task matching before drawing quality conclusions.`:'No saved outputs are awaiting semantic review.'}</p><button id="home-review" ${!reviewTarget?'disabled':''}>Continue semantic review</button></section><section class="card"><span class="eyebrow">03 / COMPARE</span><h3>${saved.length} runs available to compare</h3><p class="muted">${saved.length>=2?`${reviewed.length} ${reviewed.length===1?'run has':'runs have'} complete semantic reviews and no API/output errors. Compare matching cases to measure changes.`:'Save at least two runs to compare a baseline and candidate.'}</p><button id="home-compare" ${saved.length<2?'disabled':''}>Compare runs</button></section></div>${attention.length?`<section class="card"><h3>${attention.length} ${attention.length===1?'run needs':'runs need'} attention</h3><p class="muted">Failed or interrupted execution, or API/output errors. Open a run to inspect its saved outputs.</p><div class="actions">${attention.map(r=>`<button class="download" data-dashboard-run="${esc(r.id)}">${esc(r.label)} · ${esc(['failed','interrupted'].includes(r.status)?r.status:'API/output errors')}</button>`).join('')}</div></section>`:''}${latest?`<section class="card"><div class="toolbar"><h3>Latest run · ${esc(latest.label)}</h3><button class="download" data-dashboard-run="${esc(latest.id)}">Open run</button></div><p class="muted">${esc(latest.model)} · ${esc(latest.promptVersion??'Unknown prompt')} · ${new Date(latest.createdAt).toLocaleString()}</p><div class="columns"><p><strong>${latest.summary?.fullyPassed??0}/${latest.summary?.total??0}</strong> fully passed with semantic approval</p></div><p><strong>${formatRate(latest.summary?.passRate)}</strong> Pass Rate</p><p class="muted">${esc(PASS_RATE_NOTE)}</p><p class="muted">These metrics describe this run only. Use Compare runs to evaluate changes on matching cases. Fully reviewed means every saved output has a semantic decision; rejected outputs count as reviewed.</p></section>`:'<p class="muted">Your run metrics will appear here after your first experiment.</p>'}`;
   $('#home-new').onclick=experiment;$('#home-compare').onclick=comparison;
   $('#home-review').onclick=async()=>{if(reviewTarget){filter='pending';await open(reviewTarget.id);}};
   document.querySelectorAll('[data-dashboard-run]').forEach(button=>button.onclick=()=>{filter='all';open(button.dataset.dashboardRun);});
@@ -200,7 +209,7 @@ async function errorAnalysis() {
 }
 async function runHistory() {
   showWorkspace();selected=null;run=null;dirty=false;notice();$('#nav-history').classList.add('current');
-  $('#workspace').innerHTML='<div class="toolbar"><div><span class="eyebrow">SAVED EXPERIMENTS</span><h2>Run history</h2></div><button id="history-compare">Compare runs</button></div><p class="muted">Open a run to inspect outputs, continue semantic review, or generate a report. Compare saved runs to evaluate model and prompt changes.</p><p class="muted" id="history-metrics-note"></p><div id="history"><p class="muted">Loading saved runs…</p></div>';
+  $('#workspace').innerHTML='<div class="toolbar"><div><span class="eyebrow">SAVED EXPERIMENTS</span><h2>Run history</h2></div><button id="history-compare">Compare runs</button></div><p class="muted">Open a run to inspect outputs, compare model and prompt changes, or continue semantic review locally.</p><p class="muted" id="history-metrics-note"></p><div id="history"><p class="muted">Loading saved runs…</p></div>';
   $('#history-compare').onclick=comparison;
   $('#history-metrics-note').textContent=PASS_RATE_NOTE+' Light pink marks runs containing failed outputs.';
   try {await history();}catch(error){notice(error);}
@@ -221,6 +230,15 @@ try {
   $('#nav-models').onclick=modelHistory;
   $('#nav-errors').onclick=errorAnalysis;
   home();
+  if (demo) {
+    $('#connection').textContent = 'Read-only demo · synthetic cases and illustrative results';
+    await history();
+  } else {
+    await initializeLiveControls();
+  }
+} catch(e){notice(e);}
+
+async function initializeLiveControls() {
   config=await api('/api/config');
   $('[name=promptVersion]').innerHTML=config.prompts.map(p=>option(p.version, p.version+(p.latest?' · Latest':''))).join('');
   $('[name=promptVersion]').value=config.promptVersion;
@@ -234,4 +252,4 @@ try {
   $('#new-run').oninput=estimate;estimate();await history();
   $('#new-run').onsubmit=async e=>{e.preventDefault();try {$('#launch').disabled=true;const j=await api('/api/runs',Object.fromEntries(new FormData(e.target)));await open(j.id);notice();}catch(err){notice(err);}finally{$('#launch').disabled=false;}};
   setInterval(async()=>{try {if(selected&&(run?.status==='running'||run?.rerunning)&&!dirty){run=await api(`/api/runs/${selected}`);render();}await history();}catch(e){notice(e);}},2500);
-} catch(e){notice(e);}
+}
